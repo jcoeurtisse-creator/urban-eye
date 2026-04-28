@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   Image,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -15,30 +16,38 @@ import { useReport } from '../../context/ReportContext';
 
 
 const categories = [
-  "Voirie & Routes",
-  "Éclairage public",
-  "Déchets",
-  "Sécurité",
-  "Accident",
-  "Danger",
-  "Vol",
-  "Inondation",
-  "Transport",
+  "🚧 Voirie & Routes",
+  "💡 Éclairage public",
+  "🗑️ Déchets",
+  "🚨 Accident",
+  "⚠️ Danger",
+  "🕳️ Nid-de-poule",
+  "🚦 Signalisation",
+  "🚓 Sécurité / Vol",
+  "🔥 Incendie",
+  "💧 Fuite d'eau",
+  "🌊 Inondation",
+  "🚗 Stationnement",
+  "🏗️ Travaux",
+  "🐕 Animaux errants",
+  "🌳 Environnement",
+  "🚍 Transport",
+  "🔊 Nuisance sonore",
   "Autre"
 ];
-
 export default function ReportScreen() {
+  const [showCategories, setShowCategories] = useState(false);
 
   const { addUserReport } = useAuth();
   const { addReport } = useReport();
-  const router = useRouter(); // ✅ BIEN placé ici
+  const router = useRouter();
 
-  const [category, setCategory] = useState('Voirie & Routes');
+  const [category, setCategory] = useState('🚧 Voirie & Routes');
   const [description, setDescription] = useState('');
   const [location, setLocation] = useState('');
   const [image, setImage] = useState<string | null>(null);
 
-  // 📍 GPS + Adresse automatique
+  // 📍 GPS
   const getCurrentLocation = async () => {
     const { status } = await Location.requestForegroundPermissionsAsync();
 
@@ -56,15 +65,11 @@ export default function ReportScreen() {
 
     if (address.length > 0) {
       const place = address[0];
-
-      const formattedAddress =
-        `${place.street || ''}, ${place.city || ''}`;
-
-      setLocation(formattedAddress);
+      setLocation(`${place.street || ''}, ${place.city || ''}`);
     }
   };
 
-  // 📷 Upload image
+  // 📷 Image
   const pickImage = async () => {
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
@@ -76,7 +81,7 @@ export default function ReportScreen() {
     }
   };
 
-  // ✅ Soumission
+  // ✅ Submit
   const handleSubmit = async () => {
     const loc = await Location.getCurrentPositionAsync({});
 
@@ -94,71 +99,107 @@ export default function ReportScreen() {
 
     alert("Signalement ajouté !");
 
-    // 🔄 Reset
     setDescription('');
     setLocation('');
     setImage(null);
 
-    // 🔙 Retour carte
     router.back();
   };
 
   return (
-    <View style={styles.container}>
+    <TouchableOpacity
+      style={{ flex: 1 }}
+      activeOpacity={1}
+      onPress={() => setShowCategories(false)} // 🔥 clique extérieur ferme
+    >
+      <View style={styles.container}>
 
-      <Text style={styles.title}>Nouveau Signalement</Text>
+        <Text style={styles.title}>Nouveau Signalement</Text>
 
-      {/* 📂 Catégorie */}
-      <Text style={styles.label}>Catégorie</Text>
-      <TouchableOpacity style={styles.input}>
-        <Text>{category}</Text>
-      </TouchableOpacity>
-
-      {/* 📝 Description */}
-      <Text style={styles.label}>Description</Text>
-      <TextInput
-        style={[styles.input, { height: 80 }]}
-        placeholder="Décrivez le problème..."
-        multiline
-        value={description}
-        onChangeText={setDescription}
-      />
-
-      {/* 📍 Localisation */}
-      <Text style={styles.label}>Localisation</Text>
-      <View style={styles.row}>
-        <TextInput
-          style={[styles.input, { flex: 1 }]}
-          placeholder="Rue, quartier..."
-          value={location}
-          onChangeText={setLocation}
-        />
+        {/* 📂 Catégorie */}
+        <Text style={styles.label}>Catégorie</Text>
 
         <TouchableOpacity
-          style={styles.locateButton}
-          onPress={getCurrentLocation}
+          style={styles.input}
+          onPress={() => setShowCategories(!showCategories)}
         >
-          <Text style={{ color: 'white' }}>Localiser</Text>
+          <Text>{category}</Text>
         </TouchableOpacity>
+
+        {showCategories && (
+          <View style={styles.dropdown}>
+            <ScrollView nestedScrollEnabled>
+              {categories.map((cat) => (
+                <TouchableOpacity
+                  key={cat}
+                  style={[
+                    styles.categoryItem,
+                    category === cat && styles.selectedCategory
+                  ]}
+                  onPress={() => {
+                    setCategory(cat);
+                    setShowCategories(false);
+                  }}
+                >
+                  <Text
+                    style={{
+                      color: category === cat ? 'white' : 'black'
+                    }}
+                  >
+                    {cat}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        )}
+
+        {/* 📝 Description */}
+        <Text style={styles.label}>Description</Text>
+        <TextInput
+          style={[styles.input, { height: 80 }]}
+          placeholder="Décrivez le problème..."
+          multiline
+          value={description}
+          onChangeText={setDescription}
+        />
+
+        {/* 📍 Localisation */}
+        <Text style={styles.label}>Localisation</Text>
+        <View style={styles.row}>
+          <TextInput
+            style={[styles.input, { flex: 1 }]}
+            placeholder="Rue, quartier..."
+            value={location}
+            onChangeText={setLocation}
+          />
+
+          <TouchableOpacity
+            style={styles.locateButton}
+            onPress={getCurrentLocation}
+          >
+            <Text style={{ color: 'white' }}>Localiser</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* 📷 Image */}
+        <TouchableOpacity style={styles.upload} onPress={pickImage}>
+          <Text>📷 Ajouter Photo</Text>
+        </TouchableOpacity>
+
+        {image && (
+          <Image source={{ uri: image }} style={styles.imagePreview} />
+        )}
+
+        {/* ✅ Submit */}
+        <TouchableOpacity style={styles.submit} onPress={handleSubmit}>
+          <Text style={{ color: 'white', fontWeight: 'bold' }}>
+            Soumettre
+          </Text>
+        </TouchableOpacity>
+
       </View>
-
-      {/* 📷 Image */}
-      <TouchableOpacity style={styles.upload} onPress={pickImage}>
-        <Text>📷 Ajouter Photo</Text>
-      </TouchableOpacity>
-
-      {image && (
-        <Image source={{ uri: image }} style={styles.imagePreview} />
-      )}
-
-      {/* ✅ Bouton */}
-      <TouchableOpacity style={styles.submit} onPress={handleSubmit}>
-        <Text style={{ color: 'white', fontWeight: 'bold' }}>
-          Soumettre
-        </Text>
-      </TouchableOpacity>
-
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -222,4 +263,23 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: 'center',
   },
+  dropdown: {
+  maxHeight: 200,
+  backgroundColor: 'white',
+  borderRadius: 10,
+  marginBottom: 10,
+  elevation: 5,
+},
+
+categoryItem: {
+  padding: 12,
+  borderBottomWidth: 1,
+  borderBottomColor: '#eee',
+},
+
+selectedCategory: {
+  backgroundColor: '#2e7d32',
+},
+
+
 });
