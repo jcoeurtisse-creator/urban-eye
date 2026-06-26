@@ -1,104 +1,123 @@
-import { createContext, useContext, useState } from 'react';
+import { Session, User } from '@supabase/supabase-js';
+import * as Notifications from 'expo-notifications';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { registerForPushNotifications } from '../lib/notifications';
+import { supabase } from '../lib/supabase';
 
-type Report = {
-  id: number;
-  category: string;
-  description: string;
-  image?: string | null;
-  date: string;
-};
-
-type User = {
-  email: string;
-  password: string;
-  name: string;
-  photo?: string | null;
-  reports: Report[];
-};
+export type UserRole = 'simple' | 'premium' | 'admin';
 
 type AuthContextType = {
   user: User | null;
-  users: User[];
-  login: (email: string, password: string) => boolean;
-  register: (email: string, password: string, name: string) => boolean;
-  logout: () => void;
-  updateProfile: (name: string, photo: string | null) => void;
-  addUserReport: (report: Report) => void;
+  session: Session | null;
+  role: UserRole | null;
+  isLoading: boolean;
+  isAdmin: boolean;
+  isPremium: boolean;
+  signOut: () => Promise<void>;
 };
 
-const AuthContext = createContext<AuthContextType | null>(null);
+const AuthContext = createContext<AuthContextType>({
+  user: null, session: null, role: null,
+  isLoading: true, isAdmin: false, isPremium: false,
+  signOut: async () => {},
+});
 
-export const AuthProvider = ({ children }: any) => {
+export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
-  const [users, setUsers] = useState<User[]>([]);
+  const [session, setSession] = useState<Session | null>(null);
+  const [role, setRole] = useState<UserRole | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const notificationListener = useRef<Notifications.Subscription | null>(null);
+  const responseListener = useRef<Notifications.Subscription | null>(null);
 
-  const login = (email: string, password: string) => {
-    const found = users.find(
-      (u) => u.email === email && u.password === password
-    );
+  const fetchRole = async (userId: string) => {
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('role')
+      .eq('id', userId)
+      .single();
+    if (!error && data) setRole(data.role as UserRole);
+  };
 
-    if (found) {
-      setUser(found);
-      return true;
+  const setupNotifications = async (userId: string) => {
+  try {
+    await registerForPushNotifications(userId);
+
+    notificationListener.current = Notifications.addNotificationReceivedListener(notification => {
+      console.log('Notif reçue :', notification);
+    });
+
+    responseListener.current = Notifications.addNotificationResponseReceivedListener(response => {
+      const data = response.notification.request.content.data;
+      console.log('Notif cliquée :', data);
+    });
+  } catch (error) {
+    // Ne pas crasher si les notifications échouent
+    console.warn('Notifications non disponibles:', error);
+  }
+};
+
+ useEffect(() => {
+  const init = async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      setSession(session);
+      setUser(session?.user ?? null);
+      if (session?.user) {
+        await fetchRole(session.user.id);
+        setupNotifications(session.user.id).catch(e => 
+          console.warn('Notif error:', e)
+        );
+      }
+    } catch (e) {
+      console.error('AuthContext init error:', e);
+    } finally {
+      setIsLoading(false);
     }
-    return false;
   };
 
-  const register = (email: string, password: string, name: string) => {
-    const exists = users.find((u) => u.email === email);
-    if (exists) return false;
+  init();
 
-    const newUser: User = {
-      email,
-      password,
-      name,
-      photo: null,
-      reports: [],
-    };
+  const { data: { subscription } } = supabase.auth.onAuthStateChange(
+    async (_event, session) => {
+      try {
+        setSession(session);
+        setUser(session?.user ?? null);
+        if (session?.user) {
+          await fetchRole(session.user.id);
+          setupNotifications(session.user.id).catch(e =>
+            console.warn('Notif error:', e)
+          );
+        } else {
+          setRole(null);
+        }
+      } catch (e) {
+        console.error('AuthStateChange error:', e);
+      }
+    }
+  );
 
-    setUsers((prev) => [...prev, newUser]);
-    setUser(newUser);
-    return true;
+  return () => {
+    subscription.unsubscribe();
+    notificationListener.current?.remove();
+    responseListener.current?.remove();
   };
-
-  const logout = () => setUser(null);
-
-  const updateProfile = (name: string, photo: string | null) => {
-    if (!user) return;
-
-    const updatedUser = { ...user, name, photo };
-
-    setUser(updatedUser);
-    setUsers((prev) =>
-      prev.map((u) => (u.email === user.email ? updatedUser : u))
-    );
-  };
-
-  const addUserReport = (report: Report) => {
-    if (!user) return;
-
-    const updatedUser = {
-      ...user,
-      reports: [report, ...user.reports],
-    };
-
-    setUser(updatedUser);
-    setUsers((prev) =>
-      prev.map((u) => (u.email === user.email ? updatedUser : u))
-    );
+}, []);
+  const signOut = async () => {
+    await supabase.auth.signOut();
+    setRole(null);
   };
 
   return (
-    <AuthContext.Provider
-      value={{ user, users, login, register, logout, updateProfile, addUserReport }}
-    >
+    <AuthContext.Provider value={{
+      user, session, role, isLoading,
+      isAdmin: role === 'admin',
+      isPremium: role === 'premium' || role === 'admin',
+      signOut,
+    }}>
       {children}
     </AuthContext.Provider>
   );
-};
+}
 
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error("useAuth must be used inside AuthProvider");
-  return context;
-};
+export const useAuth = () => useContext(AuthContext);
