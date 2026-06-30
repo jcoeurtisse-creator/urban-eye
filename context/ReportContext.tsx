@@ -5,11 +5,13 @@ import { useAuth } from './AuthContext';
 
 export type Report = {
   id?: number;
+  title?: string | null;
   latitude: number;
   longitude: number;
   category: string;
   description: string;
   image_url?: string | null;
+  image_urls?: string[] | null;
   video_url?: string | null;
   audio_url?: string | null;
   status: string;
@@ -25,6 +27,9 @@ type ReportContextType = {
   refreshReports: () => Promise<void>;
   getVotes: (reportId: number) => Promise<{ confirm: number; contest: number; myVote: string | null }>;
   castVote: (reportId: number, vote: 'confirm' | 'contest') => Promise<void>;
+  getGravityVotes: (reportId: number) => Promise<{ average: number; count: number; myRating: number }>;
+  castGravityVote: (reportId: number, rating: number) => Promise<void>;
+  deleteReport: (reportId: number) => Promise<void>;
   isLoading: boolean;
 };
 const ReportContext = createContext<ReportContextType | null>(null);
@@ -43,7 +48,13 @@ export const ReportProvider = ({ children }: any) => {
         .select('*')
         .order('created_at', { ascending: false });
       if (error) throw error;
-      if (data) setReports(data);
+      if (data) {
+        const formatted = data.map((r: any) => ({
+          ...r,
+          image_urls: r.image_url ? r.image_url.split(',').filter(Boolean) : []
+        }));
+        setReports(formatted);
+      }
     } catch (e) {
       console.error('Erreur chargement Supabase:', e);
     } finally {
@@ -83,35 +94,65 @@ export const ReportProvider = ({ children }: any) => {
     setIsLoading(true);
     try {
       let finalImageUrl = null, finalVideoUrl = null, finalAudioUrl = null;
-      if (reportData.image) finalImageUrl = await uploadMedia(reportData.image, 'images');
+      if (reportData.images && reportData.images.length > 0) {
+        const uploadPromises = reportData.images.map((uri: string) => uploadMedia(uri, 'images'));
+        const uploadedUrls = await Promise.all(uploadPromises);
+        const validUrls = uploadedUrls.filter(Boolean);
+        if (validUrls.length > 0) {
+          finalImageUrl = validUrls.join(',');
+        }
+      } else if (reportData.image) {
+        finalImageUrl = await uploadMedia(reportData.image, 'images');
+      }
+
       if (reportData.video) finalVideoUrl = await uploadMedia(reportData.video, 'videos');
       if (reportData.audio) finalAudioUrl = await uploadMedia(reportData.audio, 'audios');
 
-      const { data, error } = await supabase
+      const insertPayload: any = {
+        latitude: reportData.latitude,
+        longitude: reportData.longitude,
+        category: reportData.category,
+        description: reportData.description,
+        image_url: finalImageUrl,
+        video_url: finalVideoUrl,
+        audio_url: finalAudioUrl,
+        user_id: user.id,
+        status: 'En attente',
+      };
+      if (reportData.title) {
+        insertPayload.title = reportData.title;
+      }
+
+      let { data, error } = await supabase
         .from('reports')
-        .insert([{
-          latitude: reportData.latitude,
-          longitude: reportData.longitude,
-          category: reportData.category,
-          description: reportData.description,
-          image_url: finalImageUrl,
-          video_url: finalVideoUrl,
-          audio_url: finalAudioUrl,
-          user_id: user.id,
-          status: 'En attente',
-        }])
+        .insert([insertPayload])
         .select();
+
+      if (error && reportData.title) {
+        // Fallback si la colonne title n'existe pas encore en DB
+        delete insertPayload.title;
+        const fallbackRes = await supabase
+          .from('reports')
+          .insert([insertPayload])
+          .select();
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
 
       if (error) throw error;
       if (data) {
-        const newReport = data[0];
+        const newReport = {
+          ...data[0],
+          title: reportData.title || data[0].title || null,
+          image_urls: data[0].image_url ? data[0].image_url.split(',').filter(Boolean) : []
+        };
         setReports((prev) => [newReport, ...prev]);
 
         // Notifier les utilisateurs proches (rayon 2km) — uniquement Premium/Admin
         // On le lance en arrière-plan sans bloquer
         notifyNearbyUsers(
           newReport.id,
-          newReport.category,
+          newReport.title || newReport.category,
           newReport.latitude,
           newReport.longitude,
           2,
@@ -203,11 +244,81 @@ const castVote = async (reportId: number, vote: 'confirm' | 'contest') => {
   }
 };
 
+const getGravityVotes = async (reportId: number) => {
+  const { data, error } = await supabase
+    .from('votes')
+    .select('vote, user_id')
+    .eq('report_id', reportId);
+
+  if (error || !data) {
+    return { average: 0, count: 0, myRating: 0 };
+  }
+
+  const gravityVotes = data.filter(v => v.vote && v.vote.startsWith('gravity_'));
+  const count = gravityVotes.length;
+  if (count === 0) {
+    return { average: 0, count: 0, myRating: 0 };
+  }
+
+  const totalSum = gravityVotes.reduce((sum, v) => {
+    const rating = parseInt(v.vote.replace('gravity_', ''), 10);
+    return sum + (isNaN(rating) ? 0 : rating);
+  }, 0);
+
+  const average = totalSum / count;
+  const myVoteObj = gravityVotes.find(v => v.user_id === user?.id);
+  const myRating = myVoteObj ? parseInt(myVoteObj.vote.replace('gravity_', ''), 10) : 0;
+
+  return { average, count, myRating };
+};
+
+const castGravityVote = async (reportId: number, rating: number) => {
+  if (!user) return;
+  const voteString = `gravity_${rating}`;
+
+  const { data: existingList } = await supabase
+    .from('votes')
+    .select('id, vote')
+    .eq('report_id', reportId)
+    .eq('user_id', user.id);
+
+  const existingGravity = existingList?.find(v => v.vote && v.vote.startsWith('gravity_'));
+
+  if (existingGravity) {
+    if (existingGravity.vote === voteString) {
+      await supabase.from('votes').delete().eq('id', existingGravity.id);
+    } else {
+      await supabase.from('votes').update({ vote: voteString }).eq('id', existingGravity.id);
+    }
+  } else {
+    await supabase.from('votes').insert({
+      report_id: reportId,
+      user_id: user.id,
+      vote: voteString,
+    });
+  }
+};
+
+const deleteReport = async (reportId: number) => {
+  if (!user) return;
+  try {
+    const { error } = await supabase
+      .from('reports')
+      .delete()
+      .eq('id', reportId);
+    if (error) throw error;
+    setReports((prev) => prev.filter((r) => r.id !== reportId));
+  } catch (e) {
+    console.error('Erreur deleteReport:', e);
+    throw e;
+  }
+};
+
   return (
    <ReportContext.Provider value={{
   reports, myReports, addReport,
   updateReportStatus, refreshReports,
-  getVotes, castVote,
+  getVotes, castVote, getGravityVotes, castGravityVote, deleteReport,
   isLoading,
 }}>
       {children}

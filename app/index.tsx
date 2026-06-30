@@ -48,16 +48,14 @@ useEffect(() => {
       </TouchableOpacity>
 
       {/* 🆕 Créer compte */}
-      // APRÈS
-{/* 🆕 Créer compte */}
-<TouchableOpacity
-  style={styles.secondaryButton}
-  onPress={() => router.push({ pathname: '/login', params: { mode: 'signup' } })}
->
-  <Text style={styles.secondaryButtonText}>
-    Créer un compte
-  </Text>
-</TouchableOpacity>
+      <TouchableOpacity
+        style={styles.secondaryButton}
+        onPress={() => router.push({ pathname: '/login', params: { mode: 'signup' } })}
+      >
+        <Text style={styles.secondaryButtonText}>
+          Créer un compte
+        </Text>
+      </TouchableOpacity>
     </View>
   );
 }

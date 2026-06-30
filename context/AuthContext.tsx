@@ -1,8 +1,16 @@
 import { Session, User } from '@supabase/supabase-js';
-import * as Notifications from 'expo-notifications';
+import type * as NotificationsType from 'expo-notifications';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { registerForPushNotifications } from '../lib/notifications';
 import { supabase } from '../lib/supabase';
+
+// Require dynamique pour éviter les crashs sur Expo Go (SDK 53)
+let Notifications: typeof NotificationsType | undefined;
+try {
+  Notifications = require('expo-notifications');
+} catch (e) {
+  console.warn("expo-notifications n'est pas supporté sur cet environnement Expo Go.");
+}
 
 export type UserRole = 'simple' | 'premium' | 'admin';
 
@@ -27,8 +35,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const notificationListener = useRef<Notifications.Subscription | null>(null);
-  const responseListener = useRef<Notifications.Subscription | null>(null);
+  const notificationListener = useRef<any>(null);
+  const responseListener = useRef<any>(null);
 
   const fetchRole = async (userId: string) => {
     const { data, error } = await supabase
@@ -41,13 +49,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const setupNotifications = async (userId: string) => {
   try {
+    if (!Notifications) {
+      console.warn('Notifications module not loaded, skipping setup.');
+      return;
+    }
     await registerForPushNotifications(userId);
 
-    notificationListener.current = Notifications.addNotificationReceivedListener(notification => {
+    notificationListener.current = Notifications.addNotificationReceivedListener((notification: any) => {
       console.log('Notif reçue :', notification);
     });
 
-    responseListener.current = Notifications.addNotificationResponseReceivedListener(response => {
+    responseListener.current = Notifications.addNotificationResponseReceivedListener((response: any) => {
       const data = response.notification.request.content.data;
       console.log('Notif cliquée :', data);
     });

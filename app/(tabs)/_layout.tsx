@@ -1,7 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../../context/AuthContext';
 import { supabase } from '../../lib/supabase';
 
@@ -17,6 +18,9 @@ function NotifBadge({ count }: { count: number }) {
 export default function TabLayout() {
   const { user } = useAuth();
   const [unreadCount, setUnreadCount] = useState(0);
+  const insets = useSafeAreaInsets();
+  // Hauteur tab bar = hauteur fixe + inset bas natif de l'appareil
+  const TAB_HEIGHT = 55 + insets.bottom;
 
   useEffect(() => {
     if (!user) return;
@@ -49,12 +53,16 @@ export default function TabLayout() {
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: '#2e7d32',
-        tabBarInactiveTintColor: '#888',
+        tabBarActiveTintColor: '#386a20',
+        tabBarInactiveTintColor: '#55624c',
         tabBarStyle: {
-          height: 65, paddingBottom: 10, paddingTop: 10,
-          backgroundColor: '#fff', borderTopWidth: 1,
-          borderTopColor: '#f0f0f0', elevation: 5,
+          height: TAB_HEIGHT,
+          paddingBottom: insets.bottom > 0 ? insets.bottom : 10,
+          paddingTop: 10,
+          backgroundColor: '#FAFDF6',
+          borderTopWidth: 1,
+          borderTopColor: '#E1E4DC',
+          elevation: 5,
         },
         headerShown: false,
       }}
@@ -93,6 +101,7 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen name="report" options={{ href: null }} />
+      <Tabs.Screen name="detect" options={{ href: null }} />
     </Tabs>
   );
 }
@@ -100,7 +109,7 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   badge: {
     position: 'absolute', top: -4, right: -8,
-    backgroundColor: '#e74c3c', borderRadius: 10,
+    backgroundColor: '#ba1a1a', borderRadius: 10,
     minWidth: 18, height: 18,
     justifyContent: 'center', alignItems: 'center',
     paddingHorizontal: 4,

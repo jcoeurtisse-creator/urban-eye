@@ -65,7 +65,7 @@ export default function RegisterScreen() {
     >
       <ScrollView contentContainerStyle={styles.scroll}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={28} color="#2e7d32" />
+          <Ionicons name="arrow-back" size={24} color="#386a20" />
         </TouchableOpacity>
 
         <View style={styles.header}>
@@ -76,6 +76,7 @@ export default function RegisterScreen() {
         <View style={styles.form}>
           <TextInput 
             placeholder="Nom complet" 
+            placeholderTextColor="#999"
             style={styles.input} 
             value={name} 
             onChangeText={setName} 
@@ -83,6 +84,7 @@ export default function RegisterScreen() {
           
           <TextInput 
             placeholder="Email" 
+            placeholderTextColor="#999"
             style={styles.input} 
             value={email} 
             onChangeText={setEmail} 
@@ -92,6 +94,7 @@ export default function RegisterScreen() {
           
           <TextInput 
             placeholder="Mot de passe" 
+            placeholderTextColor="#999"
             secureTextEntry 
             style={styles.input} 
             value={password} 
@@ -122,34 +125,32 @@ export default function RegisterScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: 'white' },
+  container: { flex: 1, backgroundColor: '#FAFDF6' },
   scroll: { flexGrow: 1, justifyContent: 'center', padding: 25 },
-  backButton: { position: 'absolute', top: 50, left: 20, zIndex: 10 },
+  backButton: { position: 'absolute', top: 50, left: 20, zIndex: 10, padding: 8 },
   header: { marginBottom: 30, marginTop: 40 },
-  title: { fontSize: 32, fontWeight: 'bold', color: '#2c3e50' },
-  subtitle: { fontSize: 16, color: '#7f8c8d', marginTop: 5 },
+  title: { fontSize: 32, fontWeight: 'bold', color: '#1c1c1c' },
+  subtitle: { fontSize: 16, color: '#55624c', marginTop: 5 },
   form: { width: '100%' },
   input: {
-    backgroundColor: '#f1f2f6',
+    backgroundColor: 'white',
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 14,
     marginBottom: 15,
-    fontSize: 16,
+    fontSize: 15,
+    color: '#1c1c1c',
     borderWidth: 1,
-    borderColor: '#eee'
+    borderColor: '#D0E8C4'
   },
   button: {
-    backgroundColor: '#2e7d32',
-    padding: 18,
-    borderRadius: 12,
+    backgroundColor: '#386a20',
+    padding: 16,
+    borderRadius: 24,
     alignItems: 'center',
     marginTop: 10,
-    elevation: 3,
-    shadowColor: '#000',
-    shadowOpacity: 0.1,
-    shadowRadius: 5
+    elevation: 2
   },
-  buttonText: { color: 'white', fontWeight: 'bold', fontSize: 16, letterSpacing: 1 },
+  buttonText: { color: 'white', fontWeight: 'bold', fontSize: 16, letterSpacing: 0.5 },
   link: { marginTop: 25, alignItems: 'center' },
-  linkText: { color: '#2e7d32', fontSize: 15 }
+  linkText: { color: '#386a20', fontSize: 15 }
 });

@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
@@ -31,26 +32,26 @@ const PAYMENT_METHODS = [
     id: 'fedapay',
     label: 'Mobile Money',
     desc: 'MTN MoMo, Moov Money',
-    icon: '📱',
+    iconName: 'phone-portrait-outline',
     recommended: true,
   },
   {
     id: 'stripe',
     label: 'Carte bancaire',
     desc: 'Visa, MasterCard internationale',
-    icon: '💳',
+    iconName: 'card-outline',
     recommended: false,
   },
 ];
 
 const FEATURES = [
-  '✅ Voir la carte et les incidents',
-  '✅ Soumettre des signalements',
-  '✅ Joindre photo, audio et vidéo',
-  '✅ Voir le statut de vos rapports',
-  '✅ Notifications push en temps réel',
-  '✅ Heatmap des zones à problèmes',
-  '✅ Historique complet',
+  'Voir la carte et les incidents',
+  'Soumettre des signalements',
+  'Joindre photo, audio et vidéo',
+  'Voir le statut de vos rapports',
+  'Notifications push en temps réel',
+  'Heatmap des zones à problèmes',
+  'Historique complet',
 ];
 
 export default function PremiumScreen() {
@@ -98,11 +99,14 @@ export default function PremiumScreen() {
     <ScrollView contentContainerStyle={styles.container}>
 
       <TouchableOpacity style={styles.backBtn} onPress={() => router.back()}>
-        <Text style={styles.backText}>← Retour</Text>
+        <Ionicons name="arrow-back" size={20} color="#386a20" />
+        <Text style={styles.backText}>Retour</Text>
       </TouchableOpacity>
 
       <View style={styles.header}>
-        <Text style={styles.headerEmoji}>⭐</Text>
+        <View style={styles.starCircle}>
+          <Ionicons name="star" size={32} color="#e6a100" />
+        </View>
         <Text style={styles.headerTitle}>Passer à Premium</Text>
         <Text style={styles.headerSub}>Débloquez toutes les fonctionnalités d'UrbanEye</Text>
       </View>
@@ -111,7 +115,10 @@ export default function PremiumScreen() {
       <View style={styles.card}>
         <Text style={styles.cardLabel}>CE QUE VOUS OBTENEZ</Text>
         {FEATURES.map(f => (
-          <Text key={f} style={styles.feature}>{f}</Text>
+          <View key={f} style={styles.featureRow}>
+            <Ionicons name="checkmark-circle" size={18} color="#386a20" style={{ marginRight: 8 }} />
+            <Text style={styles.featureText}>{f}</Text>
+          </View>
         ))}
       </View>
 
@@ -138,7 +145,7 @@ export default function PremiumScreen() {
             <Text style={styles.planPeriod}>{plan.period}</Text>
             <Text style={styles.planDesc}>{plan.desc}</Text>
             <View style={[styles.planCheck, selectedPlan === plan.id && styles.planCheckActive]}>
-              {selectedPlan === plan.id && <Text style={styles.planCheckIcon}>✓</Text>}
+              {selectedPlan === plan.id && <Ionicons name="checkmark" size={14} color="white" />}
             </View>
           </TouchableOpacity>
         ))}
@@ -156,7 +163,9 @@ export default function PremiumScreen() {
             ]}
             onPress={() => setSelectedMethod(method.id as any)}
           >
-            <Text style={styles.methodIcon}>{method.icon}</Text>
+            <View style={styles.methodIconBox}>
+              <Ionicons name={method.iconName as any} size={24} color="#386a20" />
+            </View>
             <View style={styles.methodBody}>
               <View style={styles.methodTitleRow}>
                 <Text style={styles.methodLabel}>{method.label}</Text>
@@ -169,7 +178,7 @@ export default function PremiumScreen() {
               <Text style={styles.methodDesc}>{method.desc}</Text>
             </View>
             <View style={[styles.methodCheck, selectedMethod === method.id && styles.methodCheckActive]}>
-              {selectedMethod === method.id && <Text style={styles.methodCheckIcon}>✓</Text>}
+              {selectedMethod === method.id && <Ionicons name="checkmark" size={14} color="white" />}
             </View>
           </TouchableOpacity>
         ))}
@@ -182,12 +191,15 @@ export default function PremiumScreen() {
         disabled={loading}
         activeOpacity={0.85}
       >
-        <Text style={styles.subscribeBtnText}>
-          {loading
-            ? '⏳ Chargement...'
-            : `S'abonner — ${selectedPlan === 'monthly' ? '10 000 FCFA/mois' : '100 000 FCFA/an'}`
-          }
-        </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
+          <Ionicons name={loading ? "hourglass-outline" : "flash-outline"} size={20} color="white" />
+          <Text style={styles.subscribeBtnText}>
+            {loading
+              ? 'Chargement...'
+              : `S'abonner — ${selectedPlan === 'monthly' ? '10 000 FCFA/mois' : '100 000 FCFA/an'}`
+            }
+          </Text>
+        </View>
       </TouchableOpacity>
 
       <Text style={styles.legal}>
@@ -199,52 +211,55 @@ export default function PremiumScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { padding: 20, backgroundColor: '#f0f4f0', paddingBottom: 50 },
+  container: { padding: 20, backgroundColor: '#FAFDF6', paddingBottom: 50 },
 
-  backBtn: { marginTop: 40, marginBottom: 10 },
-  backText: { color: '#2e7d32', fontSize: 15 },
+  backBtn: { marginTop: 40, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  backText: { color: '#386a20', fontSize: 15, fontWeight: '600' },
 
-  header: { alignItems: 'center', paddingVertical: 24 },
-  headerEmoji: { fontSize: 48, marginBottom: 8 },
-  headerTitle: { fontSize: 26, fontWeight: '700', color: '#1a1a1a', marginBottom: 6 },
+  header: { alignItems: 'center', paddingVertical: 20 },
+  starCircle: {
+    width: 64, height: 64, borderRadius: 32,
+    backgroundColor: '#fff8e1', justifyContent: 'center', alignItems: 'center',
+    marginBottom: 12, elevation: 1, borderWidth: 1, borderColor: '#ffe082',
+  },
+  headerTitle: { fontSize: 26, fontWeight: '700', color: '#1c1c1c', marginBottom: 6, letterSpacing: 0.2 },
   headerSub: { fontSize: 14, color: '#666', textAlign: 'center' },
 
-  card: { backgroundColor: 'white', borderRadius: 16, padding: 16, marginBottom: 24, elevation: 2 },
-  cardLabel: { fontSize: 11, fontWeight: '700', color: '#2e7d32', letterSpacing: 1, marginBottom: 12, textTransform: 'uppercase' },
-  feature: { fontSize: 14, color: '#333', marginBottom: 8, lineHeight: 20 },
+  card: { backgroundColor: 'white', borderRadius: 16, padding: 16, marginBottom: 24, elevation: 1.5, borderWidth: 1, borderColor: '#E1E4DC' },
+  cardLabel: { fontSize: 11, fontWeight: '700', color: '#386a20', letterSpacing: 1.2, marginBottom: 12, textTransform: 'uppercase' },
+  featureRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  featureText: { fontSize: 14, color: '#333', lineHeight: 20, flex: 1 },
 
-  sectionLabel: { fontSize: 11, fontWeight: '700', color: '#2e7d32', letterSpacing: 1, marginBottom: 12, textTransform: 'uppercase' },
+  sectionLabel: { fontSize: 11, fontWeight: '700', color: '#386a20', letterSpacing: 1.2, marginBottom: 12, textTransform: 'uppercase' },
 
   plansRow: { flexDirection: 'row', gap: 12, marginBottom: 24 },
-  planCard: { flex: 1, backgroundColor: 'white', borderRadius: 16, padding: 16, alignItems: 'center', elevation: 2, borderWidth: 2, borderColor: 'transparent' },
-  planCardActive: { borderColor: '#2e7d32' },
-  planCardHighlight: { backgroundColor: '#f0f9f1' },
-  popularBadge: { backgroundColor: '#2e7d32', borderRadius: 20, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8 },
-  popularText: { color: 'white', fontSize: 9, fontWeight: '700' },
+  planCard: { flex: 1, backgroundColor: 'white', borderRadius: 16, padding: 16, alignItems: 'center', elevation: 1.5, borderWidth: 2, borderColor: '#E1E4DC' },
+  planCardActive: { borderColor: '#386a20' },
+  planCardHighlight: { backgroundColor: '#E8F5E9', borderColor: '#D0E8C4' },
+  popularBadge: { backgroundColor: '#386a20', borderRadius: 20, paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8 },
+  popularText: { color: 'white', fontSize: 9, fontWeight: '700', letterSpacing: 0.5 },
   planLabel: { fontSize: 14, fontWeight: '600', color: '#333', marginBottom: 6 },
-  planPrice: { fontSize: 20, fontWeight: '700', color: '#1a1a1a' },
-  planPeriod: { fontSize: 12, color: '#888', marginBottom: 6 },
-  planDesc: { fontSize: 11, color: '#aaa', textAlign: 'center', marginBottom: 12 },
-  planCheck: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#ddd', justifyContent: 'center', alignItems: 'center' },
-  planCheckActive: { backgroundColor: '#2e7d32', borderColor: '#2e7d32' },
-  planCheckIcon: { color: 'white', fontSize: 14, fontWeight: '700' },
+  planPrice: { fontSize: 19, fontWeight: '700', color: '#1c1c1c' },
+  planPeriod: { fontSize: 12, color: '#666', marginBottom: 6 },
+  planDesc: { fontSize: 11, color: '#777', textAlign: 'center', marginBottom: 12 },
+  planCheck: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#ccc', justifyContent: 'center', alignItems: 'center' },
+  planCheckActive: { backgroundColor: '#386a20', borderColor: '#386a20' },
 
   methodsColumn: { gap: 10, marginBottom: 24 },
-  methodCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', borderRadius: 14, padding: 14, borderWidth: 2, borderColor: 'transparent', elevation: 2 },
-  methodCardActive: { borderColor: '#2e7d32' },
-  methodIcon: { fontSize: 28, marginRight: 12 },
+  methodCard: { flexDirection: 'row', alignItems: 'center', backgroundColor: 'white', borderRadius: 16, padding: 14, borderWidth: 2, borderColor: '#E1E4DC', elevation: 1.5 },
+  methodCardActive: { borderColor: '#386a20', backgroundColor: '#E8F5E9' },
+  methodIconBox: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#FAFDF6', justifyContent: 'center', alignItems: 'center', marginRight: 12 },
   methodBody: { flex: 1 },
   methodTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
-  methodLabel: { fontSize: 14, fontWeight: '600', color: '#1a1a1a' },
-  recommendedBadge: { backgroundColor: '#e8f5e9', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
-  recommendedText: { fontSize: 10, color: '#2e7d32', fontWeight: '600' },
-  methodDesc: { fontSize: 12, color: '#888' },
-  methodCheck: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#ddd', justifyContent: 'center', alignItems: 'center', marginLeft: 10 },
-  methodCheckActive: { backgroundColor: '#2e7d32', borderColor: '#2e7d32' },
-  methodCheckIcon: { color: 'white', fontSize: 14, fontWeight: '700' },
+  methodLabel: { fontSize: 14, fontWeight: '600', color: '#1c1c1c' },
+  recommendedBadge: { backgroundColor: '#D0E8C4', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10 },
+  recommendedText: { fontSize: 10, color: '#386a20', fontWeight: '700' },
+  methodDesc: { fontSize: 12, color: '#666' },
+  methodCheck: { width: 24, height: 24, borderRadius: 12, borderWidth: 2, borderColor: '#ccc', justifyContent: 'center', alignItems: 'center', marginLeft: 10 },
+  methodCheckActive: { backgroundColor: '#386a20', borderColor: '#386a20' },
 
-  subscribeBtn: { backgroundColor: '#2e7d32', borderRadius: 14, padding: 18, alignItems: 'center', elevation: 4, marginBottom: 16 },
-  subscribeBtnText: { color: 'white', fontSize: 16, fontWeight: '700' },
+  subscribeBtn: { backgroundColor: '#386a20', borderRadius: 24, padding: 16, alignItems: 'center', elevation: 3, marginBottom: 16 },
+  subscribeBtnText: { color: 'white', fontSize: 16, fontWeight: '700', letterSpacing: 0.3 },
 
-  legal: { fontSize: 11, color: '#aaa', textAlign: 'center', lineHeight: 16 },
+  legal: { fontSize: 11, color: '#777', textAlign: 'center', lineHeight: 16 },
 });

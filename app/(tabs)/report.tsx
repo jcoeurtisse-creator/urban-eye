@@ -4,9 +4,11 @@ import * as Location from 'expo-location';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
-  Alert, Image, KeyboardAvoidingView, Platform, ScrollView,
+  Alert, FlatList, Image, KeyboardAvoidingView, Platform, ScrollView,
   StyleSheet, Text, TextInput, TouchableOpacity, View
 } from 'react-native';
+import { Ionicons, MaterialCommunityIcons, MaterialIcons } from '@expo/vector-icons';
+import { getCategoryInfo } from '../../utils/categoryHelper';
 import { useAuth } from '../../context/AuthContext';
 import { useReport } from '../../context/ReportContext';
 
@@ -23,10 +25,10 @@ export default function ReportScreen() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordedUri, setRecordedUri] = useState<string | null>(null);
   const [showCategories, setShowCategories] = useState(false);
+  const [title, setTitle] = useState('');
   const [category, setCategory] = useState('🚧 Voirie & Routes');
   const [description, setDescription] = useState('');
-  const [mediaUri, setMediaUri] = useState<string | null>(null);
-  const [mediaType, setMediaType] = useState<'image' | 'video' | null>(null);
+  const [mediaFiles, setMediaFiles] = useState<{ uri: string; type: 'image' | 'video' }[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const { addReport } = useReport();
@@ -49,24 +51,25 @@ export default function ReportScreen() {
     }
     const { status } = await ImagePicker.requestCameraPermissionsAsync();
     if (status !== 'granted') return;
-    let result = await ImagePicker.launchCameraAsync({
+    const result = await ImagePicker.launchCameraAsync({
       mediaTypes: type === 'photo' ? ImagePicker.MediaTypeOptions.Images : ImagePicker.MediaTypeOptions.Videos,
       allowsEditing: true, quality: 0.7,
     });
     if (!result.canceled) {
-      setMediaUri(result.assets[0].uri);
-      setMediaType(result.assets[0].type as any);
+      const asset = result.assets[0];
+      setMediaFiles(prev => [...prev, { uri: asset.uri, type: asset.type as 'image' | 'video' }]);
     }
   };
 
   const pickFromLibrary = async () => {
-    let result = await ImagePicker.launchImageLibraryAsync({
+    const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.All,
-      allowsEditing: true, quality: 0.7,
+      allowsMultipleSelection: true,
+      quality: 0.7,
     });
     if (!result.canceled) {
-      setMediaUri(result.assets[0].uri);
-      setMediaType(result.assets[0].type as any);
+      const newFiles = result.assets.map(a => ({ uri: a.uri, type: a.type as 'image' | 'video' }));
+      setMediaFiles(prev => [...prev, ...newFiles]);
     }
   };
 
@@ -105,13 +108,16 @@ export default function ReportScreen() {
         return;
       }
       const loc = await Location.getCurrentPositionAsync({});
+      const images = mediaFiles.filter(f => f.type === 'image').map(f => f.uri);
+      const firstVideo = mediaFiles.find(f => f.type === 'video')?.uri ?? null;
       await addReport({
+        title: title.trim() || null,
         latitude: loc.coords.latitude,
         longitude: loc.coords.longitude,
         category,
         description,
-        image: mediaType === 'image' ? mediaUri : null,
-        video: mediaType === 'video' ? mediaUri : null,
+        images,
+        video: firstVideo,
         audio: recordedUri,
       });
       Alert.alert("✅ Envoyé !", "Merci pour votre signalement.");
@@ -133,10 +139,22 @@ export default function ReportScreen() {
         {/* HEADER */}
         <View style={styles.header}>
           <View style={styles.headerIcon}>
-            <Text style={styles.headerIconText}>📍</Text>
+            <Ionicons name="location" size={24} color="#386a20" />
           </View>
           <Text style={styles.title}>Nouveau Signalement</Text>
           <Text style={styles.subtitle}>Signalez un problème dans votre quartier</Text>
+        </View>
+
+        {/* CARD : TITRE DU SIGNALEMENT */}
+        <View style={styles.card}>
+          <Text style={styles.cardLabel}>TITRE DU SIGNALEMENT</Text>
+          <TextInput
+            style={styles.textInput}
+            placeholder="ex: Café Pierre Bleue, Nid-de-poule..."
+            placeholderTextColor="#aaa"
+            value={title}
+            onChangeText={setTitle}
+          />
         </View>
 
         {/* CARD : CATÉGORIE */}
@@ -146,23 +164,58 @@ export default function ReportScreen() {
             style={[styles.selector, showCategories && styles.selectorActive]}
             onPress={() => setShowCategories(!showCategories)}
           >
-            <Text style={styles.selectorText}>{category}</Text>
-            <Text style={styles.selectorArrow}>{showCategories ? '▲' : '▼'}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              {(() => {
+                const catInfo = getCategoryInfo(category);
+                return (
+                  <>
+                    {catInfo.type === 'Ionicons' && (
+                      <Ionicons name={catInfo.icon as any} size={20} color={catInfo.color} />
+                    )}
+                    {catInfo.type === 'MaterialCommunityIcons' && (
+                      <MaterialCommunityIcons name={catInfo.icon as any} size={20} color={catInfo.color} />
+                    )}
+                    {catInfo.type === 'MaterialIcons' && (
+                      <MaterialIcons name={catInfo.icon as any} size={20} color={catInfo.color} />
+                    )}
+                    <Text style={styles.selectorText}>{catInfo.label}</Text>
+                  </>
+                );
+              })()}
+            </View>
+            <Ionicons name={showCategories ? "chevron-up" : "chevron-down"} size={20} color="#555" />
           </TouchableOpacity>
 
           {showCategories && (
             <View style={styles.dropdown}>
               <ScrollView nestedScrollEnabled style={{ maxHeight: 220 }}>
-                {categories.map(cat => (
-                  <TouchableOpacity
-                    key={cat}
-                    style={[styles.catItem, cat === category && styles.catItemActive]}
-                    onPress={() => { setCategory(cat); setShowCategories(false); }}
-                  >
-                    <Text style={[styles.catText, cat === category && styles.catTextActive]}>{cat}</Text>
-                    {cat === category && <Text style={styles.checkmark}>✓</Text>}
-                  </TouchableOpacity>
-                ))}
+                {categories.map(cat => {
+                  const catInfo = getCategoryInfo(cat);
+                  const isSelected = cat === category;
+                  return (
+                    <TouchableOpacity
+                      key={cat}
+                      style={[styles.catItem, isSelected && styles.catItemActive]}
+                      onPress={() => { setCategory(cat); setShowCategories(false); }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                        {catInfo.type === 'Ionicons' && (
+                          <Ionicons name={catInfo.icon as any} size={18} color={isSelected ? '#386a20' : '#555'} />
+                        )}
+                        {catInfo.type === 'MaterialCommunityIcons' && (
+                          <MaterialCommunityIcons name={catInfo.icon as any} size={18} color={isSelected ? '#386a20' : '#555'} />
+                        )}
+                        {catInfo.type === 'MaterialIcons' && (
+                          <MaterialIcons name={catInfo.icon as any} size={18} color={isSelected ? '#386a20' : '#555'} />
+                        )}
+                        <Text style={[styles.catText, isSelected && styles.catTextActive]}>
+                          {catInfo.label}
+                        </Text>
+                      </View>
+                      {isSelected && <Ionicons name="checkmark" size={18} color="#386a20" />}
+                    </TouchableOpacity>
+                  );
+                })}
               </ScrollView>
             </View>
           )}
@@ -182,14 +235,21 @@ export default function ReportScreen() {
             textAlignVertical="top"
           />
           <View style={styles.audioRow}>
-            <Text style={styles.audioHint}>
-              {recordedUri ? "✅ Mémo vocal enregistré" : "Ajouter un mémo vocal (optionnel)"}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Ionicons
+                name={recordedUri ? "checkmark-circle-outline" : "mic-outline"}
+                size={18}
+                color={recordedUri ? "#386a20" : "#777"}
+              />
+              <Text style={styles.audioHint}>
+                {recordedUri ? "Mémo vocal enregistré" : "Ajouter un mémo vocal (optionnel)"}
+              </Text>
+            </View>
             <TouchableOpacity
               style={[styles.micButton, isRecording && styles.micButtonActive]}
               onPress={isRecording ? stopRecording : startRecording}
             >
-              <Text style={styles.micIcon}>{isRecording ? '⏹️' : '🎤'}</Text>
+              <Ionicons name={isRecording ? 'square' : 'mic'} size={20} color="white" />
             </TouchableOpacity>
           </View>
           {isRecording && (
@@ -200,34 +260,64 @@ export default function ReportScreen() {
           )}
         </View>
 
-        {/* CARD : MÉDIA */}
+        {/* CARD : MÉDIAS (multiple) */}
         <View style={styles.card}>
-          <Text style={styles.cardLabel}>PHOTO / VIDÉO</Text>
-          {!mediaUri ? (
-            <TouchableOpacity style={styles.uploadZone} onPress={handleMediaSelection}>
-              <Text style={styles.uploadIcon}>📸</Text>
-              <Text style={styles.uploadText}>Appuyer pour ajouter un média</Text>
-              <Text style={styles.uploadHint}>Photo, vidéo ou galerie</Text>
-            </TouchableOpacity>
-          ) : (
-            <View>
-              <View style={styles.previewContainer}>
-                {mediaType === 'video' ? (
-                  <Video
-                    source={{ uri: mediaUri }}
-                    style={styles.preview}
-                    useNativeControls
-                    resizeMode={ResizeMode.COVER}
-                  />
-                ) : (
-                  <Image source={{ uri: mediaUri }} style={styles.preview} resizeMode="cover" />
-                )}
-              </View>
-              <TouchableOpacity style={styles.changeMedia} onPress={handleMediaSelection}>
-                <Text style={styles.changeMediaText}>🔄 Changer le média</Text>
-              </TouchableOpacity>
-            </View>
+          <View style={styles.mediaHeader}>
+            <Text style={styles.cardLabel}>PHOTOS / VIDÉOS</Text>
+            {mediaFiles.length > 0 && (
+              <Text style={styles.mediaCount}>{mediaFiles.length} fichier{mediaFiles.length > 1 ? 's' : ''}</Text>
+            )}
+          </View>
+
+          {/* Grille de prévisualisations */}
+          {mediaFiles.length > 0 && (
+            <FlatList
+              data={mediaFiles}
+              keyExtractor={(_, i) => i.toString()}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={{ marginBottom: 12 }}
+              renderItem={({ item, index }) => (
+                <View style={styles.thumbContainer}>
+                  {item.type === 'video' ? (
+                    <Video
+                      source={{ uri: item.uri }}
+                      style={styles.thumb}
+                      resizeMode={ResizeMode.COVER}
+                      isMuted
+                    />
+                  ) : (
+                    <Image source={{ uri: item.uri }} style={styles.thumb} resizeMode="cover" />
+                  )}
+                  {item.type === 'video' && (
+                    <View style={styles.videoTag}>
+                      <Ionicons name="play" size={10} color="white" style={{ marginRight: 2 }} />
+                      <Text style={styles.videoTagText}>Vidéo</Text>
+                    </View>
+                  )}
+                  <TouchableOpacity
+                    style={styles.removeBtn}
+                    onPress={() => setMediaFiles(prev => prev.filter((_, i2) => i2 !== index))}
+                  >
+                    <Ionicons name="close" size={12} color="white" />
+                  </TouchableOpacity>
+                </View>
+              )}
+            />
           )}
+
+          <TouchableOpacity style={styles.uploadZone} onPress={handleMediaSelection}>
+            <Ionicons
+              name={mediaFiles.length > 0 ? "add" : "camera"}
+              size={32}
+              color="#386a20"
+              style={{ marginBottom: 6 }}
+            />
+            <Text style={styles.uploadText}>
+              {mediaFiles.length > 0 ? "Ajouter d'autres fichiers" : 'Appuyer pour ajouter un média'}
+            </Text>
+            <Text style={styles.uploadHint}>Photo, vidéo ou galerie (multiple)</Text>
+          </TouchableOpacity>
         </View>
 
         {/* BOUTON ENVOYER */}
@@ -237,11 +327,16 @@ export default function ReportScreen() {
           disabled={isSubmitting}
           activeOpacity={0.85}
         >
-          {isSubmitting ? (
-            <Text style={styles.submitText}>⏳ Envoi en cours...</Text>
-          ) : (
-            <Text style={styles.submitText}>📤 Envoyer le signalement</Text>
-          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, justifyContent: 'center' }}>
+            <Ionicons
+              name={isSubmitting ? "hourglass-outline" : "paper-plane"}
+              size={18}
+              color="white"
+            />
+            <Text style={styles.submitText}>
+              {isSubmitting ? "Envoi en cours..." : "Envoyer le signalement"}
+            </Text>
+          </View>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.cancelButton} onPress={() => router.back()}>
@@ -257,7 +352,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     padding: 20,
     paddingBottom: 50,
-    backgroundColor: '#f0f4f0',
+    backgroundColor: '#FAFDF6',
   },
 
   // HEADER
@@ -267,20 +362,19 @@ const styles = StyleSheet.create({
     paddingTop: 20,
   },
   headerIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: '#2e7d32',
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: '#D0E8C4',
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 12,
-    elevation: 4,
+    elevation: 1,
   },
-  headerIconText: { fontSize: 28 },
   title: {
     fontSize: 24,
     fontWeight: '700',
-    color: '#1a1a1a',
+    color: '#1c1c1c',
     marginBottom: 4,
   },
   subtitle: {
@@ -297,14 +391,16 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     elevation: 2,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.08,
+    shadowOffset: { width: 0, height: 1.5 },
+    shadowOpacity: 0.06,
     shadowRadius: 4,
+    borderWidth: 1,
+    borderColor: '#E1E4DC',
   },
   cardLabel: {
     fontSize: 11,
     fontWeight: '700',
-    color: '#2e7d32',
+    color: '#386a20',
     letterSpacing: 1.2,
     marginBottom: 10,
   },
@@ -314,26 +410,27 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    backgroundColor: '#f8f8f8',
+    backgroundColor: '#FAFDF6',
     padding: 14,
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: '#e0e0e0',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D0E8C4',
   },
   selectorActive: {
-    borderColor: '#2e7d32',
-    backgroundColor: '#f0f9f1',
+    borderColor: '#386a20',
+    backgroundColor: '#E8F5E9',
   },
-  selectorText: { fontSize: 15, color: '#1a1a1a' },
+  selectorText: { fontSize: 15, color: '#1c1c1c', fontWeight: '500' },
   selectorArrow: { fontSize: 12, color: '#666' },
 
   // DROPDOWN
   dropdown: {
     marginTop: 8,
-    borderRadius: 10,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#e0e0e0',
+    borderColor: '#D0E8C4',
     overflow: 'hidden',
+    backgroundColor: 'white',
   },
   catItem: {
     flexDirection: 'row',
@@ -341,22 +438,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 13,
     borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
+    borderBottomColor: '#FAFDF6',
   },
-  catItemActive: { backgroundColor: '#f0f9f1' },
+  catItemActive: { backgroundColor: '#E8F5E9' },
   catText: { fontSize: 14, color: '#333' },
-  catTextActive: { fontWeight: '600', color: '#2e7d32' },
-  checkmark: { color: '#2e7d32', fontWeight: 'bold' },
+  catTextActive: { fontWeight: '600', color: '#386a20' },
+  checkmark: { color: '#386a20', fontWeight: 'bold' },
 
-  // TEXTAREA
-  textArea: {
-    backgroundColor: '#f8f8f8',
-    borderRadius: 10,
-    borderWidth: 1.5,
-    borderColor: '#e0e0e0',
+  // INPUT TEXT & TEXTAREA
+  textInput: {
+    backgroundColor: '#FAFDF6',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D0E8C4',
     padding: 14,
     fontSize: 15,
-    color: '#1a1a1a',
+    color: '#1c1c1c',
+  },
+  textArea: {
+    backgroundColor: '#FAFDF6',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D0E8C4',
+    padding: 14,
+    fontSize: 15,
+    color: '#1c1c1c',
     minHeight: 100,
     marginBottom: 12,
   },
@@ -367,27 +473,25 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  audioHint: { fontSize: 13, color: '#888', flex: 1 },
+  audioHint: { fontSize: 13, color: '#666', flex: 1 },
   micButton: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: '#e8f5e9',
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#386a20',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: '#2e7d32',
+    elevation: 2,
   },
   micButtonActive: {
-    backgroundColor: '#ffebee',
-    borderColor: '#e74c3c',
+    backgroundColor: '#ba1a1a',
   },
   micIcon: { fontSize: 20 },
   recordingIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 10,
-    backgroundColor: '#fff3f3',
+    backgroundColor: '#ffdad6',
     padding: 8,
     borderRadius: 8,
   },
@@ -395,53 +499,47 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#e74c3c',
+    backgroundColor: '#ba1a1a',
     marginRight: 8,
   },
-  recordingText: { fontSize: 13, color: '#e74c3c' },
+  recordingText: { fontSize: 13, color: '#410002', fontWeight: '500' },
 
   // UPLOAD / PREVIEW
   uploadZone: {
-    borderWidth: 2,
+    borderWidth: 1.5,
     borderStyle: 'dashed',
-    borderColor: '#b0bec5',
+    borderColor: '#386a20',
     borderRadius: 12,
-    padding: 30,
+    padding: 24,
     alignItems: 'center',
-    backgroundColor: '#fafafa',
+    backgroundColor: '#FAFDF6',
   },
   uploadIcon: { fontSize: 36, marginBottom: 8 },
-  uploadText: { fontSize: 15, color: '#555', fontWeight: '500' },
-  uploadHint: { fontSize: 12, color: '#aaa', marginTop: 4 },
-  previewContainer: {
-    borderRadius: 12,
-    overflow: 'hidden',
-    height: 200,
-  },
-  preview: { width: '100%', height: '100%' },
-  changeMedia: {
-    marginTop: 10,
-    alignItems: 'center',
-    padding: 10,
-    backgroundColor: '#f5f5f5',
-    borderRadius: 8,
-  },
-  changeMediaText: { fontSize: 13, color: '#555' },
+  uploadText: { fontSize: 14, color: '#386a20', fontWeight: '600' },
+  uploadHint: { fontSize: 12, color: '#666', marginTop: 4 },
+  mediaHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  mediaCount: { fontSize: 12, color: '#386a20', fontWeight: '700', backgroundColor: '#D0E8C4', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+  thumbContainer: { width: 100, height: 100, marginRight: 10, borderRadius: 12, overflow: 'hidden', position: 'relative' },
+  thumb: { width: '100%', height: '100%' },
+  videoTag: { position: 'absolute', bottom: 4, left: 4, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 4, paddingHorizontal: 5, paddingVertical: 2, flexDirection: 'row', alignItems: 'center' },
+  videoTagText: { color: 'white', fontSize: 9, fontWeight: '700' },
+  removeBtn: { position: 'absolute', top: 4, right: 4, backgroundColor: 'rgba(0,0,0,0.65)', borderRadius: 10, width: 20, height: 20, justifyContent: 'center', alignItems: 'center' },
+  removeBtnText: { color: 'white', fontSize: 10, fontWeight: '700' },
 
   // BOUTONS
   submitButton: {
-    backgroundColor: '#2e7d32',
-    padding: 18,
-    borderRadius: 14,
+    backgroundColor: '#386a20',
+    padding: 16,
+    borderRadius: 24,
     alignItems: 'center',
-    elevation: 4,
-    shadowColor: '#2e7d32',
+    elevation: 3,
+    shadowColor: '#386a20',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.25,
     shadowRadius: 8,
     marginBottom: 12,
   },
-  submitButtonDisabled: { opacity: 0.65 },
+  submitButtonDisabled: { opacity: 0.6 },
   submitText: {
     color: 'white',
     fontWeight: '700',
@@ -453,5 +551,5 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginBottom: 10,
   },
-  cancelText: { color: '#888', fontSize: 15 },
+  cancelText: { color: '#55624c', fontSize: 15, fontWeight: '600' },
 });

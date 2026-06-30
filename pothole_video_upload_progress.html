@@ -1,0 +1,114 @@
+<div style="max-width:380px">
+  <div id="stage-upload" style="margin-bottom:1.25rem">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+      <span style="font-size:14px;font-weight:500">Envoi de la vidéo</span>
+      <span id="upload-pct" style="font-size:13px;color:var(--text-secondary)">0%</span>
+    </div>
+    <div style="height:6px;background:var(--surface-1);border-radius:99px;overflow:hidden">
+      <div id="upload-bar" style="height:100%;width:0%;background:var(--fill-accent);border-radius:99px;transition:width .15s linear"></div>
+    </div>
+  </div>
+
+  <div id="stage-processing" style="margin-bottom:1.25rem;opacity:0.35">
+    <div style="display:flex;align-items:center;gap:10px">
+      <div id="spinner" style="width:16px;height:16px;border-radius:50%;border:2px solid var(--border);border-top-color:var(--fill-accent);animation:none"></div>
+      <span id="processing-label" style="font-size:14px;font-weight:500">Traitement par le modèle</span>
+    </div>
+    <p id="processing-sub" style="font-size:13px;color:var(--text-muted);margin:4px 0 0 26px">En attente de l'envoi</p>
+  </div>
+
+  <div id="stage-download" style="opacity:0.35">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px">
+      <span style="font-size:14px;font-weight:500">Réception du résultat</span>
+      <span id="download-pct" style="font-size:13px;color:var(--text-secondary)">0%</span>
+    </div>
+    <div style="height:6px;background:var(--surface-1);border-radius:99px;overflow:hidden">
+      <div id="download-bar" style="height:100%;width:0%;background:var(--fill-accent);border-radius:99px;transition:width .15s linear"></div>
+    </div>
+  </div>
+
+  <div id="stage-done" style="display:none;margin-top:1.5rem;padding:1rem;background:var(--surface-1);border-radius:12px;display:none;align-items:center;justify-content:space-between">
+    <div style="display:flex;align-items:center;gap:10px">
+      <i class="ti ti-circle-check" style="font-size:20px;color:var(--text-success)" aria-hidden="true"></i>
+      <span style="font-size:14px;font-weight:500">Vidéo annotée prête</span>
+    </div>
+    <button id="download-btn" aria-label="Télécharger la vidéo" style="width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center">
+      <i class="ti ti-download" style="font-size:18px" aria-hidden="true"></i>
+    </button>
+  </div>
+
+  <button id="restart-btn" style="margin-top:1.25rem;width:100%;display:none">Relancer la démo</button>
+</div>
+
+<script>
+const uploadBar = document.getElementById('upload-bar');
+const uploadPct = document.getElementById('upload-pct');
+const downloadBar = document.getElementById('download-bar');
+const downloadPct = document.getElementById('download-pct');
+const stageProcessing = document.getElementById('stage-processing');
+const stageDownload = document.getElementById('stage-download');
+const stageDone = document.getElementById('stage-done');
+const spinner = document.getElementById('spinner');
+const processingSub = document.getElementById('processing-sub');
+const restartBtn = document.getElementById('restart-btn');
+
+function animateBar(bar, label, onDone, duration) {
+  let pct = 0;
+  const start = Date.now();
+  function tick() {
+    const elapsed = Date.now() - start;
+    pct = Math.min(100, Math.round((elapsed / duration) * 100));
+    bar.style.width = pct + '%';
+    label.textContent = pct + '%';
+    if (pct < 100) {
+      requestAnimationFrame(tick);
+    } else {
+      onDone();
+    }
+  }
+  requestAnimationFrame(tick);
+}
+
+function run() {
+  animateBar(uploadBar, uploadPct, () => {
+    stageProcessing.style.opacity = '1';
+    processingSub.textContent = 'YOLOv8 analyse chaque frame';
+    spinner.style.animation = 'spin 0.8s linear infinite';
+    const style = document.createElement('style');
+    style.textContent = '@keyframes spin{to{transform:rotate(360deg)}}';
+    document.head.appendChild(style);
+
+    setTimeout(() => {
+      spinner.style.borderTopColor = 'var(--text-success)';
+      spinner.style.animation = 'none';
+      processingSub.textContent = 'Traitement terminé';
+      stageDownload.style.opacity = '1';
+
+      animateBar(downloadBar, downloadPct, () => {
+        stageDone.style.display = 'flex';
+        restartBtn.style.display = 'block';
+      }, 1200);
+    }, 2200);
+  }, 1800);
+}
+
+document.getElementById('download-btn').addEventListener('click', () => {
+  sendPrompt('Télécharge la vidéo annotée');
+});
+
+restartBtn.addEventListener('click', () => {
+  uploadBar.style.width = '0%';
+  uploadPct.textContent = '0%';
+  downloadBar.style.width = '0%';
+  downloadPct.textContent = '0%';
+  stageProcessing.style.opacity = '0.35';
+  stageDownload.style.opacity = '0.35';
+  stageDone.style.display = 'none';
+  restartBtn.style.display = 'none';
+  processingSub.textContent = "En attente de l'envoi";
+  spinner.style.borderTopColor = 'var(--fill-accent)';
+  run();
+});
+
+run();
+</script>
