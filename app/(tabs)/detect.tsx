@@ -6,10 +6,11 @@ import * as MediaLibrary from 'expo-media-library';
 import * as Sharing from 'expo-sharing';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
-  Alert, Image, StyleSheet, Text, TouchableOpacity, View,
+  Alert, StyleSheet, Text, TouchableOpacity, View,
   ScrollView, ActivityIndicator, Platform,
 } from 'react-native';
-import { Video, ResizeMode } from 'expo-av';
+import { Image } from 'expo-image';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated, {
   useSharedValue, useAnimatedStyle, withTiming, withRepeat,
@@ -38,105 +39,71 @@ async function detectWithGradio(
 
   // 1. Upload file
   const formData = new FormData();
-  const filename = fileUri.split('/').pop() || (mode === 'photo' ? 'image.jpg' : 'video.mp4');
-  formData.append('files', {
-    uri: fileUri,
-    name: filename,
-    type: mode === 'photo' ? 'image/jpeg' : 'video/mp4',
+  const isVideo = fileUri.endsWith('.mp4') || fileUri.endsWith('.mov') || mode === 'video';
+
+  // Convert webp to jpg for server compatibility
+  let uploadUri = fileUri;
+  let uploadName = isVideo ? 'video.mp4' : 'image.jpg';
+  let uploadType = isVideo ? 'video/mp4' : 'image/jpeg';
+  if (!isVideo && fileUri.endsWith('.webp')) {
+    const jpgPath = `${FileSystem.cacheDirectory}upload_${Date.now()}.jpg`;
+    await FileSystem.copyAsync({ from: fileUri, to: jpgPath });
+    uploadUri = jpgPath;
+  }
+
+  formData.append('image', {
+    uri: uploadUri,
+    name: uploadName,
+    type: uploadType,
   } as any);
-
-  const uploadRes = await fetch(`${BASE_URL}/gradio_api/upload`, {
-    method: 'POST',
-    body: formData,
-    headers: {
-      'Accept': 'application/json',
-    },
-  });
-
-  if (!uploadRes.ok) {
-    throw new Error(`Upload failed with status ${uploadRes.status}`);
-  }
-
-  const uploadJson = await uploadRes.json();
-  const uploadedPath = uploadJson[0];
-  if (!uploadedPath) {
-    throw new Error('Upload returned empty file path');
-  }
 
   onStageChange('processing');
 
-  // 2. Trigger prediction
-  const apiPath = mode === 'photo' ? 'detect_image' : 'detect_video';
-  const paramKey = mode === 'photo' ? 'image' : 'video_path';
-  const postUrl = `${BASE_URL}/gradio_api/call/v2/${apiPath}`;
-
-  const payload = {
-    [paramKey]: {
-      path: uploadedPath,
-      meta: { _type: 'gradio.FileData' }
-    },
-    conf,
-    iou
-  };
-
-  const predictRes = await fetch(postUrl, {
+  const response = await fetch('https://c40f-34-16-221-3.ngrok-free.app/detect', {
     method: 'POST',
+    body: formData,
     headers: {
-      'Content-Type': 'application/json',
+      // ⚠️ Ne PAS définir 'Content-Type' manuellement ici.
+      // fetch le génère automatiquement avec le bon "boundary" pour multipart/form-data.
+      // Le définir manuellement supprime le boundary et cause un 422 côté FastAPI.
+      'ngrok-skip-browser-warning': 'true',
     },
-    body: JSON.stringify(payload),
   });
 
-  if (!predictRes.ok) {
-    throw new Error(`Prediction trigger failed with status ${predictRes.status}`);
-  }
-
-  const predictJson = await predictRes.json();
-  const eventId = predictJson.event_id;
-  if (!eventId) {
-    throw new Error('Prediction did not return an event ID');
+  if (!response.ok) {
+    // Log le body complet pour diagnostiquer le 422 FastAPI
+    const errorBody = await response.text();
+    console.error('FastAPI error body:', errorBody);
+    throw new Error(`Detection failed with status ${response.status}: ${errorBody}`);
   }
 
   onStageChange('downloading');
 
-  // 3. Retrieve prediction result
-  const getUrl = `${BASE_URL}/gradio_api/call/${apiPath}/${eventId}`;
-  const resultRes = await fetch(getUrl);
+  let resultUri = '';
+  let markdown = '';
 
-  if (!resultRes.ok) {
-    throw new Error(`Failed to fetch result with status ${resultRes.status}`);
-  }
+  try {
+    const json = await response.json();
+    console.log('Server response keys:', Object.keys(json));
+    resultUri = json.uri || json.image_url || json.url || '';
+    if (!resultUri && json.image) {
+      resultUri = json.image.startsWith('data:') ? json.image : `data:image/jpeg;base64,${json.image}`;
+    }
+    markdown = json.markdown || json.text || '';
 
-  const text = await resultRes.text();
-
-  // Parse SSE response
-  const lines = text.split('\n');
-  let completeData: any[] | null = null;
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].trim() === 'event: complete') {
-      for (let j = i + 1; j < Math.min(i + 5, lines.length); j++) {
-        if (lines[j].startsWith('data: ')) {
-          try {
-            completeData = JSON.parse(lines[j].substring(6));
-            break;
-          } catch {}
-        }
+    // Save any base64 result to disk so expo-video / expo-image can display it
+    if (resultUri.startsWith('data:')) {
+      const ext = mode === 'video' ? 'mp4' : 'jpg';
+      const localPath = `${FileSystem.cacheDirectory}result_${Date.now()}.${ext}`;
+      const base64Data = resultUri.split(';base64,').pop();
+      if (base64Data) {
+        await FileSystem.writeAsStringAsync(localPath, base64Data, { encoding: 'base64' });
+        resultUri = localPath;
       }
     }
-  }
-
-  if (!completeData) {
-    throw new Error('No complete event found in response stream');
-  }
-
-  const outputFile = completeData[0];
-  const markdown = typeof completeData[1] === 'string' ? completeData[1] : '';
-
-  let resultUri = '';
-  if (outputFile?.url) {
-    resultUri = outputFile.url;
-  } else if (typeof outputFile === 'string') {
-    resultUri = outputFile;
+    console.log('Result URI:', resultUri);
+  } catch (e) {
+    console.warn('Failed to parse JSON response', e);
   }
 
   onStageChange('done');
@@ -155,6 +122,26 @@ export default function DetectScreen() {
   const [errorMsg, setErrorMsg] = useState('');
   const [conf, setConf] = useState(0.25);
   const [iou, setIou] = useState(0.45);
+
+  // ── Video players (expo-video) ──────────────────────────────
+  const sourcePlayer = useVideoPlayer(sourceUri ?? '', p => {
+    p.loop = true;
+    p.muted = true;
+    if (sourceUri) p.play();
+  });
+  const resultPlayer = useVideoPlayer(result?.uri ?? '', p => {
+    p.loop = true;
+    p.muted = true;
+    if (result?.uri) p.play();
+  });
+
+  // Sync players when URIs change
+  useEffect(() => {
+    if (sourceUri && mode === 'video') { sourcePlayer.replace(sourceUri); sourcePlayer.play(); }
+  }, [sourceUri]);
+  useEffect(() => {
+    if (result?.uri && mode === 'video') { resultPlayer.replace(result.uri); resultPlayer.play(); }
+  }, [result?.uri]);
 
   // ── Animations ─────────────────────────────────────────────
   const spinValue = useSharedValue(0);
@@ -200,14 +187,13 @@ export default function DetectScreen() {
     }
 
     const pickerResult = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: mode === 'photo'
-        ? ImagePicker.MediaTypeOptions.Images
-        : ImagePicker.MediaTypeOptions.Videos,
+      mediaTypes: mode === 'photo' ? ['images'] : ['videos'],
       quality: 0.8,
       allowsEditing: false,
     });
 
     if (!pickerResult.canceled && pickerResult.assets[0]) {
+      console.log('Asset URI (gallery):', pickerResult.assets[0].uri);
       setSourceUri(pickerResult.assets[0].uri);
       setResult(null);
       setStage('idle');
@@ -223,13 +209,12 @@ export default function DetectScreen() {
     }
 
     const pickerResult = await ImagePicker.launchCameraAsync({
-      mediaTypes: mode === 'photo'
-        ? ImagePicker.MediaTypeOptions.Images
-        : ImagePicker.MediaTypeOptions.Videos,
+      mediaTypes: mode === 'photo' ? ['images'] : ['videos'],
       quality: 0.8,
     });
 
     if (!pickerResult.canceled && pickerResult.assets[0]) {
+      console.log('Asset URI (camera):', pickerResult.assets[0].uri);
       setSourceUri(pickerResult.assets[0].uri);
       setResult(null);
       setStage('idle');
@@ -257,16 +242,22 @@ export default function DetectScreen() {
   const saveResult = useCallback(async () => {
     if (!result?.uri) return;
     try {
-      const ext = mode === 'photo' ? 'jpg' : 'mp4';
-      const localPath = `${FileSystem.cacheDirectory}pothole_result_${Date.now()}.${ext}`;
-      const download = await FileSystem.downloadAsync(result.uri, localPath);
-
-      await Sharing.shareAsync(download.uri, {
+      let finalUri = result.uri;
+      // If it's already a local file path, use it directly
+      if (!result.uri.startsWith('file://') && !result.uri.startsWith('/data')) {
+        // Remote URL – download it first
+        const ext = mode === 'photo' ? 'jpg' : 'mp4';
+        const localPath = `${FileSystem.cacheDirectory}share_${Date.now()}.${ext}`;
+        const dl = await FileSystem.downloadAsync(result.uri, localPath);
+        finalUri = dl.uri;
+      }
+      await Sharing.shareAsync(finalUri, {
         mimeType: mode === 'photo' ? 'image/jpeg' : 'video/mp4',
-        dialogTitle: mode === 'photo' ? 'Enregistrer l\'image' : 'Enregistrer la vidéo',
+        dialogTitle: mode === 'photo' ? "Enregistrer l'image" : "Enregistrer la vidéo",
       });
     } catch (e) {
-      Alert.alert('Erreur', 'Impossible de sauvegarder le fichier.');
+      console.error('saveResult error:', e);
+      Alert.alert('Erreur', 'Impossible de partager le fichier.');
     }
   }, [result, mode]);
 
@@ -346,15 +337,18 @@ export default function DetectScreen() {
         ) : (
           <View style={styles.previewContainer}>
             {mode === 'photo' ? (
-              <Image source={{ uri: sourceUri }} style={styles.previewImage} />
-            ) : (
-              <Video
+              <Image
                 source={{ uri: sourceUri }}
                 style={styles.previewImage}
-                useNativeControls
-                resizeMode={ResizeMode.CONTAIN}
-                shouldPlay
-                isLooping
+                contentFit="contain"
+                cachePolicy="none"
+              />
+            ) : (
+              <VideoView
+                player={sourcePlayer}
+                style={styles.previewImage}
+                contentFit="contain"
+                nativeControls
               />
             )}
             <TouchableOpacity style={styles.changeMediaBtn} onPress={pickMedia}>
@@ -491,15 +485,18 @@ export default function DetectScreen() {
           <View style={styles.resultCard}>
             <Text style={styles.resultTitle}>Résultat</Text>
             {mode === 'photo' ? (
-              <Image source={{ uri: result.uri }} style={styles.resultImage} />
-            ) : (
-              <Video
+              <Image
                 source={{ uri: result.uri }}
                 style={styles.resultImage}
-                useNativeControls
-                resizeMode={ResizeMode.CONTAIN}
-                shouldPlay
-                isLooping
+                contentFit="contain"
+                cachePolicy="none"
+              />
+            ) : (
+              <VideoView
+                player={resultPlayer}
+                style={styles.resultImage}
+                contentFit="contain"
+                nativeControls
               />
             )}
             {result.markdown ? (
@@ -576,8 +573,19 @@ const styles = StyleSheet.create({
   pickerBtnText: { fontSize: 14, fontWeight: '600', color: '#386a20' },
 
   // Preview
-  previewContainer: { borderRadius: 16, overflow: 'hidden', backgroundColor: '#000', marginBottom: 16 },
-  previewImage: { width: '100%', height: 240, borderRadius: 16 },
+  previewContainer: {
+    width: '100%',
+    height: 240,
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#000',
+    marginBottom: 16,
+  },
+  previewImage: {
+    flex: 1,
+    width: '100%',
+    height: '100%',
+  },
   changeMediaBtn: {
     position: 'absolute', top: 12, right: 12, flexDirection: 'row',
     alignItems: 'center', gap: 4, backgroundColor: 'rgba(255,255,255,0.92)',
@@ -652,12 +660,19 @@ const styles = StyleSheet.create({
 
   // Result
   resultCard: {
-    backgroundColor: '#fff', borderRadius: 16, padding: 16, marginBottom: 16,
-    elevation: 1, shadowColor: '#000', shadowOpacity: 0.04, shadowRadius: 4,
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 16,
+    elevation: 1,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
     shadowOffset: { width: 0, height: 2 },
+    width: '100%',
   },
   resultTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', marginBottom: 12 },
-  resultImage: { width: '100%', height: 280, borderRadius: 12 },
+  resultImage: { width: '100%', height: 280, borderRadius: 12, backgroundColor: '#eaeaea' },
   markdownCard: {
     marginTop: 12, backgroundColor: '#f6faf2', borderRadius: 10, padding: 12,
   },
