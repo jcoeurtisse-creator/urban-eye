@@ -1,21 +1,25 @@
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
-import * as ImagePicker from 'expo-image-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import * as MediaLibrary from 'expo-media-library';
-import * as Sharing from 'expo-sharing';
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import {
-  Alert, StyleSheet, Text, TouchableOpacity, View,
-  ScrollView, ActivityIndicator, Platform,
-} from 'react-native';
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { useRouter } from 'expo-router';
+import * as Sharing from 'expo-sharing';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  ScrollView,
+  StyleSheet, Text, TouchableOpacity, View
+} from 'react-native';
 import Animated, {
-  useSharedValue, useAnimatedStyle, withTiming, withRepeat,
-  withSequence, Easing, interpolate, Extrapolation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming
 } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // ── Types ───────────────────────────────────────────────────────
 type DetectionMode = 'photo' | 'video';
@@ -59,21 +63,17 @@ async function detectWithGradio(
 
   onStageChange('processing');
 
-  const response = await fetch('https://c40f-34-16-221-3.ngrok-free.app/detect', {
+  // ⚠️ Ne PAS définir 'Content-Type' manuellement pour multipart/form-data.
+  // fetch le génère automatiquement avec le bon "boundary".
+  // Le définir manuellement supprime le boundary et cause un 422 côté serveur.
+  const response = await fetch('https://8000-01kwmtsjgrqjv028txaqfsdp0x.cloudspaces.litng.ai/detect', {
     method: 'POST',
     body: formData,
-    headers: {
-      // ⚠️ Ne PAS définir 'Content-Type' manuellement ici.
-      // fetch le génère automatiquement avec le bon "boundary" pour multipart/form-data.
-      // Le définir manuellement supprime le boundary et cause un 422 côté FastAPI.
-      'ngrok-skip-browser-warning': 'true',
-    },
   });
 
   if (!response.ok) {
-    // Log le body complet pour diagnostiquer le 422 FastAPI
     const errorBody = await response.text();
-    console.error('FastAPI error body:', errorBody);
+    console.error('Server error body:', errorBody);
     throw new Error(`Detection failed with status ${response.status}: ${errorBody}`);
   }
 
@@ -82,28 +82,95 @@ async function detectWithGradio(
   let resultUri = '';
   let markdown = '';
 
-  try {
-    const json = await response.json();
-    console.log('Server response keys:', Object.keys(json));
-    resultUri = json.uri || json.image_url || json.url || '';
-    if (!resultUri && json.image) {
-      resultUri = json.image.startsWith('data:') ? json.image : `data:image/jpeg;base64,${json.image}`;
-    }
-    markdown = json.markdown || json.text || '';
+  // Check the content-type to decide how to handle the response
+  const contentType = response.headers.get('content-type') || '';
+  console.log('Response content-type:', contentType);
 
-    // Save any base64 result to disk so expo-video / expo-image can display it
-    if (resultUri.startsWith('data:')) {
-      const ext = mode === 'video' ? 'mp4' : 'jpg';
-      const localPath = `${FileSystem.cacheDirectory}result_${Date.now()}.${ext}`;
-      const base64Data = resultUri.split(';base64,').pop();
-      if (base64Data) {
-        await FileSystem.writeAsStringAsync(localPath, base64Data, { encoding: 'base64' });
-        resultUri = localPath;
-      }
+  const isBinaryResponse = contentType.startsWith('image/') ||
+    contentType.startsWith('video/') ||
+    contentType === 'application/octet-stream';
+
+  if (isBinaryResponse) {
+    // Server returned a raw file (image or video) — save it to disk
+    const blob = await response.blob();
+    const reader = new FileReader();
+    const base64Data: string = await new Promise((resolve, reject) => {
+      reader.onloadend = () => {
+        const result = reader.result as string;
+        // strip "data:...;base64," prefix
+        resolve(result.split(';base64,').pop() || '');
+      };
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+
+    // Detect format from content-type
+    let ext = 'jpg';
+    if (contentType.includes('avi') || contentType.includes('x-msvideo')) {
+      ext = 'avi';
+    } else if (contentType.includes('mp4')) {
+      ext = 'mp4';
+    } else if (contentType.includes('video')) {
+      // Unknown video format — treat as AVI (most likely from OpenCV)
+      ext = 'avi';
+    } else if (contentType.includes('png')) {
+      ext = 'png';
     }
-    console.log('Result URI:', resultUri);
-  } catch (e) {
-    console.warn('Failed to parse JSON response', e);
+
+    const localPath = `${FileSystem.cacheDirectory}result_${Date.now()}.${ext}`;
+    await FileSystem.writeAsStringAsync(localPath, base64Data, { encoding: 'base64' });
+    resultUri = localPath;
+    console.log('Binary result saved to:', resultUri, 'ext:', ext);
+  } else {
+    // JSON response
+    try {
+      const json = await response.json();
+      console.log('Server response keys:', Object.keys(json));
+      resultUri = json.uri || json.image_url || json.url || '';
+      if (!resultUri && json.image) {
+        resultUri = json.image.startsWith('data:') ? json.image : `data:image/jpeg;base64,${json.image}`;
+      }
+      // Check for video URL field
+      if (!resultUri && json.video) {
+        resultUri = json.video.startsWith('data:') ? json.video : json.video;
+      }
+      if (!resultUri && json.uri) {
+        resultUri = json.uri;
+      }
+      markdown = json.markdown || json.text || '';
+
+      // Force https — Android bloque le cleartext http, surtout dans Expo Go
+      if (resultUri.startsWith('http://')) {
+        resultUri = resultUri.replace('http://', 'https://');
+      }
+
+      // Save any base64 result to disk
+      if (resultUri.startsWith('data:')) {
+        let ext = 'jpg';
+        if (resultUri.includes('video/avi') || resultUri.includes('x-msvideo')) {
+          ext = 'avi';
+        } else if (mode === 'video') {
+          ext = 'mp4';
+        }
+        const localPath = `${FileSystem.cacheDirectory}result_${Date.now()}.${ext}`;
+        const b64 = resultUri.split(';base64,').pop();
+        if (b64) {
+          await FileSystem.writeAsStringAsync(localPath, b64, { encoding: 'base64' });
+          resultUri = localPath;
+        }
+      }
+
+      // If it's a remote URL ending in .avi, download and flag it
+      if (resultUri && (resultUri.endsWith('.avi') || resultUri.includes('.avi'))) {
+        const localPath = `${FileSystem.cacheDirectory}result_${Date.now()}.avi`;
+        const dl = await FileSystem.downloadAsync(resultUri, localPath);
+        resultUri = dl.uri;
+      }
+
+      console.log('Result URI:', resultUri);
+    } catch (e) {
+      console.warn('Failed to parse JSON response', e);
+    }
   }
 
   onStageChange('done');
@@ -142,6 +209,20 @@ export default function DetectScreen() {
   useEffect(() => {
     if (result?.uri && mode === 'video') { resultPlayer.replace(result.uri); resultPlayer.play(); }
   }, [result?.uri]);
+
+  useEffect(() => {
+    const sub = resultPlayer.addListener('statusChange', (status) => {
+      console.log('RESULT Player status:', status.status, status.error);
+    });
+    return () => sub.remove();
+  }, [resultPlayer]);
+
+  useEffect(() => {
+    const sub = sourcePlayer.addListener('statusChange', (status) => {
+      console.log('SOURCE Player status:', status.status, status.error);
+    });
+    return () => sub.remove();
+  }, [sourcePlayer]);
 
   // ── Animations ─────────────────────────────────────────────
   const spinValue = useSharedValue(0);
@@ -193,8 +274,21 @@ export default function DetectScreen() {
     });
 
     if (!pickerResult.canceled && pickerResult.assets[0]) {
-      console.log('Asset URI (gallery):', pickerResult.assets[0].uri);
-      setSourceUri(pickerResult.assets[0].uri);
+      const rawUri = pickerResult.assets[0].uri;
+      console.log('Asset URI (gallery):', rawUri);
+
+      if (mode === 'photo') {
+        // Pour les photos, garde l'extension d'origine (pas de vraie conversion possible via copyAsync)
+        const match = rawUri.match(/\.(\w+)$/);
+        const originalExt = match ? match[1] : 'jpg';
+        const localPath = `${FileSystem.cacheDirectory}source_${Date.now()}.${originalExt}`;
+        await FileSystem.copyAsync({ from: rawUri, to: localPath });
+        setSourceUri(localPath);
+      } else {
+        // Pour les vidéos : utilise l'URI brute, pas de copie
+        setSourceUri(rawUri);
+      }
+
       setResult(null);
       setStage('idle');
       setErrorMsg('');
@@ -214,8 +308,21 @@ export default function DetectScreen() {
     });
 
     if (!pickerResult.canceled && pickerResult.assets[0]) {
-      console.log('Asset URI (camera):', pickerResult.assets[0].uri);
-      setSourceUri(pickerResult.assets[0].uri);
+      const rawUri = pickerResult.assets[0].uri;
+      console.log('Asset URI (camera):', rawUri);
+
+      if (mode === 'photo') {
+        // Pour les photos, garde l'extension d'origine (pas de vraie conversion possible via copyAsync)
+        const match = rawUri.match(/\.(\w+)$/);
+        const originalExt = match ? match[1] : 'jpg';
+        const localPath = `${FileSystem.cacheDirectory}source_${Date.now()}.${originalExt}`;
+        await FileSystem.copyAsync({ from: rawUri, to: localPath });
+        setSourceUri(localPath);
+      } else {
+        // Pour les vidéos : utilise l'URI brute, pas de copie
+        setSourceUri(rawUri);
+      }
+
       setResult(null);
       setStage('idle');
       setErrorMsg('');
@@ -244,15 +351,16 @@ export default function DetectScreen() {
     try {
       let finalUri = result.uri;
       // If it's already a local file path, use it directly
-      if (!result.uri.startsWith('file://') && !result.uri.startsWith('/data')) {
+      if (!result.uri.startsWith('file://') && !result.uri.startsWith('/data') && !result.uri.startsWith(FileSystem.cacheDirectory || '')) {
         // Remote URL – download it first
         const ext = mode === 'photo' ? 'jpg' : 'mp4';
         const localPath = `${FileSystem.cacheDirectory}share_${Date.now()}.${ext}`;
         const dl = await FileSystem.downloadAsync(result.uri, localPath);
         finalUri = dl.uri;
       }
+      const mimeType = mode === 'photo' ? 'image/jpeg' : 'video/mp4';
       await Sharing.shareAsync(finalUri, {
-        mimeType: mode === 'photo' ? 'image/jpeg' : 'video/mp4',
+        mimeType,
         dialogTitle: mode === 'photo' ? "Enregistrer l'image" : "Enregistrer la vidéo",
       });
     } catch (e) {
@@ -335,26 +443,28 @@ export default function DetectScreen() {
             </View>
           </View>
         ) : (
-          <View style={styles.previewContainer}>
-            {mode === 'photo' ? (
-              <Image
-                source={{ uri: sourceUri }}
-                style={styles.previewImage}
-                contentFit="contain"
-                cachePolicy="none"
-              />
-            ) : (
-              <VideoView
-                player={sourcePlayer}
-                style={styles.previewImage}
-                contentFit="contain"
-                nativeControls
-              />
-            )}
+          <View style={styles.previewOuter}>
+            <View style={styles.previewContainer}>
+              {mode === 'photo' ? (
+                <Image
+                  source={{ uri: sourceUri }}
+                  style={styles.previewImage}
+                  contentFit="contain"
+                />
+              ) : (
+                <VideoView
+                  player={sourcePlayer}
+                  style={styles.previewImage}
+                  contentFit="contain"
+                  nativeControls
+                />
+              )}
+            </View>
             <TouchableOpacity style={styles.changeMediaBtn} onPress={pickMedia}>
               <Ionicons name="swap-horizontal" size={16} color="#386a20" />
               <Text style={styles.changeMediaText}>Changer</Text>
             </TouchableOpacity>
+
           </View>
         )}
 
@@ -494,7 +604,7 @@ export default function DetectScreen() {
             ) : (
               <VideoView
                 player={resultPlayer}
-                style={styles.resultImage}
+                style={styles.resultVideo}
                 contentFit="contain"
                 nativeControls
               />
@@ -573,13 +683,15 @@ const styles = StyleSheet.create({
   pickerBtnText: { fontSize: 14, fontWeight: '600', color: '#386a20' },
 
   // Preview
+  previewOuter: {
+    width: '100%',
+    marginBottom: 16,
+    position: 'relative',
+  },
   previewContainer: {
     width: '100%',
     height: 240,
-    borderRadius: 16,
-    overflow: 'hidden',
     backgroundColor: '#000',
-    marginBottom: 16,
   },
   previewImage: {
     flex: 1,
@@ -673,6 +785,7 @@ const styles = StyleSheet.create({
   },
   resultTitle: { fontSize: 16, fontWeight: '700', color: '#1a1a1a', marginBottom: 12 },
   resultImage: { width: '100%', height: 280, borderRadius: 12, backgroundColor: '#eaeaea' },
+  resultVideo: { width: '100%', height: 280, backgroundColor: '#000' },
   markdownCard: {
     marginTop: 12, backgroundColor: '#f6faf2', borderRadius: 10, padding: 12,
   },
